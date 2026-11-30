@@ -14,44 +14,70 @@
       display: block;
     }
 
-    /* Small hand-tracking status badge — top right, unobtrusive */
-    #hand-status {
+    /* Status line and dev button, top right, unobtrusive */
+    #hud {
       position: fixed;
-      top: 14px;
-      right: 16px;
-      font: 11px/1.5 'Space Mono', monospace, monospace;
-      color: rgba(40,40,40,0.55);
-      pointer-events: none;
-      white-space: pre;
+      top: 12px;
+      right: 14px;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      font: 11px/1.5 monospace;
+      color: rgba(40, 40, 40, 0.55);
       z-index: 10;
+    }
+
+    #status {
+      white-space: pre;
+      pointer-events: none;
+    }
+
+    #dev-button {
+      font: inherit;
+      color: inherit;
+      background: rgba(255, 255, 255, 0.5);
+      border: 1px solid rgba(40, 40, 40, 0.3);
+      border-radius: 3px;
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+
+    body.dev #hud { color: rgba(255, 255, 255, 0.7); }
+    body.dev #status { display: none; }
+    body.dev #dev-button {
+      background: rgba(0, 0, 0, 0.5);
+      border-color: rgba(255, 255, 255, 0.4);
     }
   </style>
 </head>
 <body>
-  <div id="hand-status">hands: —</div>
+  <div id="hud">
+    <span id="status">starting…</span>
+    <button id="dev-button" type="button">dev view (P)</button>
+  </div>
 
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
+  <script src="calibration.js"></script>
+  <script src="visitors.js"></script>
+  <script src="sound.js"></script>
   <script src="sketch.js"></script>
 
   <script>
-    // Update the status badge every 200ms so you can see what's being tracked
+    const devButton = document.getElementById('dev-button');
+    devButton.addEventListener('mousedown', (e) => e.stopPropagation());
+    devButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      toggleDevMode();
+      devButton.blur(); // so P / space don't "click" it again
+    });
+
+    // Refresh the status line a few times a second
     setInterval(() => {
-      const el = document.getElementById('hand-status');
-      el.style.display = (typeof devMode !== 'undefined' && devMode) ? 'none' : 'block';
-      if (typeof cameraStatus !== 'undefined' && cameraStatus !== 'tracking') {
-        el.textContent = cameraStatus + '   ·   P = dev view';
-        return;
-      }
-      if (typeof trackedHands === 'undefined' || !trackedHands.length) {
-        el.textContent = 'hands: —   ·   P = dev view';
-        return;
-      }
-      const labels = trackedHands.map(h =>
-        (h.handedness || '?') + ' ' + Math.round((h.confidence || 0) * 100) + '%'
-      );
-      el.textContent = 'hands: ' + labels.join('  ·  ');
-    }, 200);
+      document.body.classList.toggle('dev', devMode);
+      devButton.textContent = devMode ? 'back to piece (P)' : 'dev view (P)';
+      document.getElementById('status').textContent = statusLine();
+    }, 150);
   </script>
 </body>
 </html>

@@ -1,6 +1,15 @@
 // A crowd seen from above, for a floor projection.
 // Everything is measured in metres, so changing FLOOR_WIDTH_M rescales the
 // whole piece to the real floor it is projected onto.
+//
+// Files:
+//   sketch.js       the crowd, the main loop, the dev view, keys
+//   visitors.js     real people (hands, mouse, keys) and their connections
+//   calibration.js  four-corner camera-to-floor mapping
+//   sound.js        a tone for each visitor
+//
+// Keys:  P dev view   S sound   M mouse visitor on/off   K keys visitor off
+//        R reset calibration (in dev view)   arrow keys add and move a test visitor
 
 const FLOOR_WIDTH_M = 14; // how wide the projected floor is in real life
 const CROWD_DENSITY = 0.4; // people per square metre (a busy pavement)
@@ -11,38 +20,29 @@ const VISITOR_SPACE = 1.6; // real people are given more room than passers-by
 const NEAR_MISS_M = 0.85; // closer than anyone meant to get: a missed encounter
 const APPROACH_M = 3.5; // visitors sense each other at social distance (Hall)
 const CONNECT_M = 1.2; // close enough for two still visitors to connect
+const MAX_HANDS = 6; // up to three people holding up both hands
 
 let metre; // pixels per metre
 let maxPush;
 let agents = [];
-let mousePerson;
-let keyboardPerson;
-let connection = 0;
-let pairMidpoint;
+let warmSpots = []; // where connections are happening this frame
 
-// Hand tracking — each detected hand drives one visitor dot.
-// Left hand  → mousePerson  (orange dot)
-// Right hand → keyboardPerson (blue dot)
-// If only one hand is in frame the other falls back to mouse / keyboard.
+// Camera + hand tracking
 let handPose;
 let capture;
-let trackedHands = []; // array of detected hand objects from ml5
-let handTips = { orange: null, blue: null }; // fingertip positions on the canvas this frame
-let devMode = false; // press P to see the camera and the tracked hands
+let trackedHands = [];
 let cameraStatus = "starting camera…";
+let devMode = false;
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
   setScale();
+  loadCalibration();
 
   const floorArea = FLOOR_WIDTH_M * (height / metre);
   for (let i = 0; i < floor(floorArea * CROWD_DENSITY); i++) {
     agents.push(new Agent());
   }
-
-  // The two visitors start apart, so they have to walk towards each other
-  mousePerson = new Person("mouse", color(214, 105, 60), width * 0.35, height / 2);
-  keyboardPerson = new Person("camera", color(70, 135, 170), width * 0.65, height / 2);
 
   startCamera();
 }
@@ -70,17 +70,23 @@ function startCamera() {
     cameraStatus = "camera on, loading hand model…";
   });
 
-  // ml5 HandPose: up to 2 hands, 21 landmarks each
-  handPose = ml5.handPose({ maxHands: 2, flipped: true }, () => {
+  handPose = ml5.handPose({ maxHands: MAX_HANDS, flipped: true }, () => {
     cameraStatus = "hand model starting…";
     handPose.detectStart(capture, onHands);
   });
 }
 
-// Called by ml5 each frame with all detected hands
 function onHands(hands) {
   cameraStatus = "tracking"; // only set once the model is genuinely returning results
   trackedHands = hands || [];
+}
+
+function videoW() {
+  return (capture && capture.elt.videoWidth) || 640;
+}
+
+function videoH() {
+  return (capture && capture.elt.videoHeight) || 480;
 }
 
 function setScale() {
@@ -89,25 +95,18 @@ function setScale() {
 }
 
 function draw() {
-  assignHands();
+  updateVisitors();
+  warmSpots = activeConnections();
+  updateSound();
 
   if (devMode) {
-    // Still update the visitors so the piece keeps running underneath
-    mousePerson.update();
-    keyboardPerson.update();
+    // The crowd keeps moving underneath, it just isn't drawn
+    for (const agent of agents) agent.update();
     drawDevView();
     return;
   }
 
   background(246, 244, 240, 80);
-
-  mousePerson.update();
-  keyboardPerson.update();
-  updateConnection();
-  pairMidpoint = p5.Vector.add(
-    mousePerson.position,
-    keyboardPerson.position
-  ).div(2);
 
   for (const agent of agents) {
     agent.update();
@@ -115,9 +114,8 @@ function draw() {
   }
 
   drawNearMisses();
-  drawConnection();
-  mousePerson.show();
-  keyboardPerson.show();
+  drawConnections();
+  for (const v of visitors) v.show();
 }
 
 class Agent {
@@ -138,53 +136,44 @@ class Agent {
   }
 
   update() {
-    const people = [mousePerson, keyboardPerson, ...agents];
-    const distanceToPair = dist(
-      this.position.x,
-      this.position.y,
-      pairMidpoint.x,
-      pairMidpoint.y
-    );
-    // How close this passer-by is to a connection that is happening
-    const nearby = map(distanceToPair, 0, 3.5 * metre, 1, 0, true);
-    const warmth = connection * nearby;
+    // How close this passer-by is to any connection that is happening
+    let warmth = 0;
+    for (const spot of warmSpots) {
+      const d = dist(this.position.x, this.position.y, spot.midpoint.x, spot.midpoint.y);
+      const nearby = map(d, 0, 3.5 * metre, 1, 0, true);
+      warmth = max(warmth, spot.strength * nearby);
+    }
 
-    // Near a connection the crowd relaxes with each other, but the two
-    // visitors keep their pocket: the connection softens the crowd rather
-    // than drawing it in to watch.
+    // Near a connection the crowd relaxes with each other, but the visitors
+    // keep their pocket: the connection softens the crowd rather than
+    // drawing it in to watch.
     const personalSpace =
-      lerp(PERSONAL_SPACE_M, PERSONAL_SPACE_M * 0.55, warmth) *
-      this.politeness *
-      metre;
+      lerp(PERSONAL_SPACE_M, PERSONAL_SPACE_M * 0.55, warmth) * this.politeness * metre;
 
     // Politeness: ease away from anyone inside that space, more strongly the
     // closer they are. This separation behaviour follows the steering
     // approach described by Reynolds (1987).
-    for (const person of people) {
+    for (const person of [...visitors, ...agents]) {
       if (person === this) continue;
 
-      const distance = dist(
-        this.position.x,
-        this.position.y,
-        person.position.x,
-        person.position.y
-      );
+      const distance = dist(this.position.x, this.position.y, person.position.x, person.position.y);
 
       // Someone standing still is treated as an obstacle in the flow: the
-      // longer they stand, the wider the berth the crowd gives them.
+      // longer they stand, the wider the berth the crowd gives them. A
+      // visitor who is only half-arrived only gets half the room.
       const personSpace =
         person instanceof Person
           ? PERSONAL_SPACE_M *
             VISITOR_SPACE *
             (1 + 0.7 * person.stillness) *
             this.politeness *
-            metre
+            metre *
+            person.presence
           : personalSpace;
 
       if (distance < personSpace && distance > 0) {
         const away = p5.Vector.sub(this.position, person.position);
-        const push = map(distance, 0, personSpace, maxPush, 0);
-        away.setMag(push);
+        away.setMag(map(distance, 0, personSpace, maxPush, 0));
         this.velocity.add(away);
       }
     }
@@ -220,115 +209,69 @@ class Agent {
   }
 }
 
-class Person {
-  constructor(type, colour, x, y) {
-    this.type = type;
-    this.colour = colour;
-    this.position = createVector(x, y);
-    this.velocity = createVector(0, 0);
-    this.speed = 0; // smoothed, so a slightly shaky hand still counts as still
-    this.stillness = 0; // 0 to 1, how long they have been standing still
-  }
+function drawNearMisses() {
+  const people = [...visitors, ...agents];
 
-  update() {
-    const before = this.position.copy();
+  for (let i = 0; i < people.length; i++) {
+    for (let j = i + 1; j < people.length; j++) {
+      const a = people[i];
+      const b = people[j];
+      const distance = p5.Vector.dist(a.position, b.position);
 
-    if (this.type === "mouse") {
-      // "mouse" is now driven by the LEFT hand if one is detected,
-      // otherwise falls back to the actual mouse cursor.
-      if (handTips.orange) {
-        this.position.lerp(handTips.orange, 0.4);
-      } else {
-        this.position.set(mouseX, mouseY);
-      }
+      // Two visitors have their own approach line instead
+      const bothVisitors = a instanceof Person && b instanceof Person;
+      if (bothVisitors && distance < APPROACH_M * metre) continue;
 
-    } else if (this.type === "camera") {
-      // "camera" is driven by the RIGHT hand if one is detected,
-      // otherwise falls back to arrow / WASD keys.
-      if (handTips.blue) {
-        this.position.lerp(handTips.blue, 0.4);
-      } else {
-        const step = (2 * metre) / 100;
-        if (keyIsDown(LEFT_ARROW)  || keyIsDown(65)) this.velocity.x = -step;
-        else if (keyIsDown(RIGHT_ARROW) || keyIsDown(68)) this.velocity.x = step;
-        else this.velocity.x = 0;
+      // Near-misses involving a real person are drawn more strongly, so a
+      // visitor can see the crowd reacting to them.
+      const visitor = a instanceof Person ? a : b instanceof Person ? b : null;
+      const limit = (visitor ? NEAR_MISS_M * 1.5 : NEAR_MISS_M) * metre;
 
-        if (keyIsDown(UP_ARROW)   || keyIsDown(87)) this.velocity.y = -step;
-        else if (keyIsDown(DOWN_ARROW)  || keyIsDown(83)) this.velocity.y = step;
-        else this.velocity.y = 0;
-
-        this.position.add(this.velocity);
-        this.position.x = constrain(this.position.x, 0, width);
-        this.position.y = constrain(this.position.y, 0, height);
+      if (distance < limit) {
+        const strength = visitor ? 150 * visitor.presence : 70;
+        stroke(80, 80, 80, map(distance, 0, limit, strength, 0));
+        strokeWeight(1);
+        line(a.position.x, a.position.y, b.position.x, b.position.y);
       }
     }
-
-    this.speed = lerp(this.speed, p5.Vector.dist(before, this.position), 0.12);
-    // Standing still builds slowly and is lost as soon as you move
-    this.stillness += this.isStill() ? 0.012 : -0.08;
-    this.stillness = constrain(this.stillness, 0, 1);
-  }
-
-  isStill() {
-    return this.speed < 0.015 * metre;
-  }
-
-  show() {
-    noStroke();
-    fill(this.colour);
-    ellipse(this.position.x, this.position.y, 0.5 * metre);
   }
 }
 
-// Camera pixels → canvas pixels
-function camToCanvas(x, y) {
-  const vw = (capture && capture.elt.videoWidth) || 640;
-  const vh = (capture && capture.elt.videoHeight) || 480;
-  return createVector(map(x, 0, vw, 0, width), map(y, 0, vh, 0, height));
-}
+// ── Developer view (P) ─────────────────────────────────────────────────────
+// The camera feed with every tracked hand drawn on it, the calibration
+// corners to drag, and a small map of where each visitor lands on the floor.
 
-// Decide which hand drives which visitor this frame.
-// Uses screen position rather than ml5's Left/Right label, which can flip:
-// with two hands, the one further left is orange and the other is blue.
-// With one hand, it drives the orange dot and blue goes back to the keys.
-function assignHands() {
-  handTips.orange = null;
-  handTips.blue = null;
-
-  // Index fingertip is keypoint 8
-  const tips = trackedHands
-    .filter((h) => h.keypoints && h.keypoints[8] && (h.confidence ?? 1) > 0.5)
-    .map((h) => camToCanvas(h.keypoints[8].x, h.keypoints[8].y))
-    .sort((a, b) => a.x - b.x);
-
-  if (tips.length >= 1) handTips.orange = tips[0];
-  if (tips.length >= 2) handTips.blue = tips[1];
-}
-
-// Developer view (press P): the camera feed with every tracked hand drawn on it,
-// so you can see exactly what the model is picking up.
 const HAND_BONES = [
-  [0, 1], [1, 2], [2, 3], [3, 4],        // thumb
-  [0, 5], [5, 6], [6, 7], [7, 8],        // index
-  [5, 9], [9, 10], [10, 11], [11, 12],   // middle
+  [0, 1], [1, 2], [2, 3], [3, 4], // thumb
+  [0, 5], [5, 6], [6, 7], [7, 8], // index
+  [5, 9], [9, 10], [10, 11], [11, 12], // middle
   [9, 13], [13, 14], [14, 15], [15, 16], // ring
   [13, 17], [0, 17], [17, 18], [18, 19], [19, 20], // pinky + palm
 ];
 
 function drawDevView() {
   background(15);
+  const r = devRect();
 
   if (capture && capture.elt.readyState >= 2) {
-    tint(255, 200);
-    image(capture, 0, 0, width, height);
+    tint(255, 190);
+    image(capture, r.x, r.y, r.w, r.h);
     noTint();
+  } else {
+    fill(120);
+    noStroke();
+    textAlign(CENTER, CENTER);
+    textSize(16);
+    text("no camera image yet: " + cameraStatus, width / 2, height / 2);
   }
 
   // Skeleton for every hand
   for (const hand of trackedHands) {
     if (!hand.keypoints) continue;
-    const pts = hand.keypoints.map((k) => camToCanvas(k.x, k.y));
-    stroke(255, 255, 255, 180);
+    const pts = hand.keypoints.map((k) =>
+      createVector(r.x + (k.x / videoW()) * r.w, r.y + (k.y / videoH()) * r.h)
+    );
+    stroke(255, 180);
     strokeWeight(2);
     for (const [a, b] of HAND_BONES) {
       if (pts[a] && pts[b]) line(pts[a].x, pts[a].y, pts[b].x, pts[b].y);
@@ -338,153 +281,112 @@ function drawDevView() {
     for (const p of pts) ellipse(p.x, p.y, 6);
   }
 
-  // The fingertips actually driving the visitors, in their colours
+  // Ring each fingertip in the colour of the visitor it drives
   noFill();
   strokeWeight(3);
-  if (handTips.orange) {
-    stroke(mousePerson.colour);
-    ellipse(handTips.orange.x, handTips.orange.y, 34);
-  }
-  if (handTips.blue) {
-    stroke(keyboardPerson.colour);
-    ellipse(handTips.blue.x, handTips.blue.y, 34);
+  for (const v of visitors) {
+    if (!v.rawTip) continue;
+    stroke(v.colour);
+    ellipse(r.x + v.rawTip.x * r.w, r.y + v.rawTip.y * r.h, 34);
   }
 
+  drawFloorMap();
+
   // Readout
+  const lines = [
+    "DEV VIEW  (P to go back)",
+    "camera: " + cameraStatus,
+    "hands: " + trackedHands.length + "    visitors: " + visitors.length,
+    "strongest connection: " + nf(max([0, ...[...connections.values()].map((c) => c.strength)]), 1, 2),
+    "sound: " + (soundOn ? "on" : "off") + " (S)    mouse visitor: " + (mouseEnabled ? "on" : "off") + " (M)",
+    "",
+    "Calibrate: drag the 4 yellow corners onto the",
+    "corners of the projection as the camera sees it.",
+    "R resets. Saved automatically.",
+  ];
   noStroke();
-  fill(0, 160);
-  rect(12, 12, 360, 96, 4);
+  fill(0, 170);
+  rect(12, 12, 400, 22 + lines.length * 18, 4);
   fill(255);
   textFont("monospace");
   textSize(13);
   textAlign(LEFT, TOP);
-  const labels = trackedHands
-    .map((h) => `${h.handedness || "?"} ${round((h.confidence ?? 0) * 100)}%`)
-    .join("   ");
-  text(
-    `DEV VIEW  (press P to go back)\n` +
-      `status: ${cameraStatus}\n` +
-      `hands: ${trackedHands.length ? labels : "none"}\n` +
-      `connection: ${nf(connection, 1, 2)}`,
-    22, 22
-  );
+  lines.forEach((l, i) => text(l, 22, 22 + i * 18));
+
+  // Corners last, so nothing ever covers them
+  drawCalibration();
 }
 
-function mousePressed() {
-  agents.push(new Agent(mouseX, mouseY));
-}
-
-// Connection only builds when two people are close AND both have stopped
-function updateConnection() {
-  const distance = dist(
-    mousePerson.position.x,
-    mousePerson.position.y,
-    keyboardPerson.position.x,
-    keyboardPerson.position.y
-  );
-  const close = distance < CONNECT_M * metre;
-  const still = mousePerson.isStill() && keyboardPerson.isStill();
-
-  if (close && still) connection += 0.005;
-  else connection -= 0.01;
-
-  connection = constrain(connection, 0, 1);
-}
-
-function drawNearMisses() {
-  const people = [mousePerson, keyboardPerson, ...agents];
-
-  for (let i = 0; i < people.length; i++) {
-    for (let j = i + 1; j < people.length; j++) {
-      const distance = p5.Vector.dist(people[i].position, people[j].position);
-
-      const isVisitorPair =
-        (people[i] === mousePerson && people[j] === keyboardPerson) ||
-        (people[i] === keyboardPerson && people[j] === mousePerson);
-      // The visitor pair has its own approach line, so skip near-misses
-      // between them once they are within sensing range.
-      if (isVisitorPair && distance < APPROACH_M * metre) continue;
-
-      // Near-misses involving a real person are drawn more strongly, and more
-      // strongly again when that person is standing still, so a visitor can
-      // see the crowd reacting to them.
-      const visitor =
-        people[i] instanceof Person
-          ? people[i]
-          : people[j] instanceof Person
-          ? people[j]
-          : null;
-      const limit = (visitor ? NEAR_MISS_M * 1.5 : NEAR_MISS_M) * metre;
-
-      if (distance < limit) {
-        const strength = visitor ? 150 : 70;
-        stroke(80, 80, 80, map(distance, 0, limit, strength, 0));
-        strokeWeight(1);
-        line(
-          people[i].position.x,
-          people[i].position.y,
-          people[j].position.x,
-          people[j].position.y
-        );
-      }
-    }
+// Small map in the corner: the floor as the projector will draw it, with
+// each visitor where calibration places them. Use it to check calibration.
+function drawFloorMap() {
+  const w = 220;
+  const h = (w * height) / width;
+  const x0 = width - w - 16;
+  const y0 = height - h - 16;
+  noStroke();
+  fill(246, 244, 240);
+  rect(x0, y0, w, h);
+  for (const v of visitors) {
+    fill(red(v.colour), green(v.colour), blue(v.colour), 255 * v.presence);
+    ellipse(x0 + (v.position.x / width) * w, y0 + (v.position.y / height) * h, 10);
   }
+  fill(60);
+  textSize(11);
+  textAlign(LEFT, BOTTOM);
+  text("floor", x0 + 6, y0 + h - 4);
 }
 
-function drawConnection() {
-  const distance = dist(
-    mousePerson.position.x,
-    mousePerson.position.y,
-    keyboardPerson.position.x,
-    keyboardPerson.position.y
-  );
+// ── Input ──────────────────────────────────────────────────────────────────
+// Keys are handled on the window directly (not p5's keyPressed) so they work
+// whatever has focus.
 
-  // Approach line: appears at social distance (3.5m), fades from cool to warm
-  // as the visitors walk toward each other.  No stillness needed — the line
-  // is the invitation to stop.
-  if (distance < APPROACH_M * metre) {
-    const closeness = map(distance, APPROACH_M * metre, 0, 0, 1);
-    const alpha = map(closeness, 0, 1, 10, 160);
-    const lineColour = lerpColor(
-      color(130, 160, 180), // cool grey-blue: two strangers noticing
-      color(230, 150, 70),  // warm orange: something forming
-      closeness
-    );
-    lineColour.setAlpha(alpha);
-    stroke(lineColour);
-    strokeWeight(0.5 + closeness * 2);
-    line(
-      mousePerson.position.x,
-      mousePerson.position.y,
-      keyboardPerson.position.x,
-      keyboardPerson.position.y
-    );
-  }
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.repeat) return;
+    const k = e.key.toLowerCase();
+    if (k === "p") toggleDevMode();
+    else if (k === "s") toggleSound();
+    else if (k === "m") mouseEnabled = !mouseEnabled;
+    else if (k === "k") keysEnabled = false;
+    else if (k === "r" && devMode) resetCalibration();
+    else if (e.key.startsWith("Arrow")) keysEnabled = true;
+  },
+  true
+);
 
-  // Rings only appear once the connection has built up (close + still + time).
-  // This is the payoff: the moment two strangers have actually stopped together.
-  if (connection > 0.2) {
-    const ringStrength = map(connection, 0.2, 1, 0, 1, true);
-    const glowColour = lerpColor(
-      color(170, 190, 205),
-      color(240, 170, 90),
-      connection
-    );
-    noStroke();
-    glowColour.setAlpha(25 * ringStrength);
-    fill(glowColour);
-    const size = (0.5 + ringStrength * 0.8) * metre;
-    ellipse(mousePerson.position.x, mousePerson.position.y, size);
-    ellipse(keyboardPerson.position.x, keyboardPerson.position.y, size);
-  }
+function toggleDevMode() {
+  devMode = !devMode;
 }
 
 function keyPressed() {
-  if (key === "p" || key === "P") devMode = !devMode;
-  return false;
+  return false; // stop the arrow keys scrolling the page
+}
+
+function mousePressed() {
+  if (devMode) calibrationMousePressed();
+  else agents.push(new Agent(mouseX, mouseY));
+}
+
+function mouseDragged() {
+  if (devMode) calibrationMouseDragged();
+}
+
+function mouseReleased() {
+  if (devMode) calibrationMouseReleased();
 }
 
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
   setScale();
+}
+
+// One line for the status badge in index.html
+function statusLine() {
+  if (cameraStatus !== "tracking") return cameraStatus + "   ·   P dev view";
+  return (
+    "visitors: " + visitors.length +
+    "   ·   P dev view   ·   S sound " + (soundOn ? "on" : "off")
+  );
 }
