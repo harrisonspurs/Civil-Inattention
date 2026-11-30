@@ -1,23 +1,15 @@
-// Calibration: lining up what the camera sees with where the projection lands.
-//
-// In the dev view (P) you drag four corners onto the edges of the projected
-// floor as it appears in the camera image. From those four points we work out
-// a homography: a transform that takes any point inside that (possibly
-// skewed, rotated or mirrored) shape in the camera and gives the matching
-// point on the projected canvas. It's the same maths as corner-pinning in
-// projection-mapping software.
-//
-// The corners are saved in the browser, so you only do this once per setup.
+// lines up what the camera sees with where the projection lands.
+// drag 4 corners in dev view, it works out a homography (same maths as
+// corner pinning in projection mapping software). saves in the browser
 
 const CORNER_LABELS = ["1 top-left", "2 top-right", "3 bottom-right", "4 bottom-left"];
 const DEFAULT_CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 
-let calibCorners = DEFAULT_CORNERS.map((c) => [...c]); // camera image, 0 to 1
-let calibH = null; // 3x3 matrix, camera (0-1) -> floor (0-1)
+let calibCorners = DEFAULT_CORNERS.map((c) => [...c]);
+let calibH = null;
 let draggingCorner = -1;
 
-// Where the camera image sits in the dev view: inset from the screen edges
-// so all four corners can be seen and grabbed.
+// camera image is inset in dev view so you can grab the corners
 function devRect() {
   const m = 60;
   return { x: m, y: m, w: width - 2 * m, h: height - 2 * m };
@@ -28,7 +20,7 @@ function loadCalibration() {
     const saved = JSON.parse(localStorage.getItem("floorCalibration"));
     if (Array.isArray(saved) && saved.length === 4) calibCorners = saved;
   } catch (e) {
-    // No saved calibration, or storage not available: use the defaults
+    // nothing saved, just use defaults
   }
   rebuildCalibration();
 }
@@ -37,7 +29,7 @@ function saveCalibration() {
   try {
     localStorage.setItem("floorCalibration", JSON.stringify(calibCorners));
   } catch (e) {
-    // Storage blocked: calibration still works until the page is reloaded
+    // can't save, still works til you refresh
   }
 }
 
@@ -51,7 +43,7 @@ function rebuildCalibration() {
   calibH = computeHomography(calibCorners, DEFAULT_CORNERS);
 }
 
-// Camera point (0 to 1) -> canvas pixels
+// camera point (0-1) to canvas pixels
 function cameraToFloor(nx, ny) {
   if (!calibH) return createVector(nx * width, ny * height);
   const h = calibH;
@@ -61,8 +53,7 @@ function cameraToFloor(nx, ny) {
   return createVector(u * width, v * height);
 }
 
-// Solve for the homography that maps 4 src points onto 4 dst points.
-// Each pair of points gives two equations; 4 pairs give the 8 unknowns.
+// 4 point pairs = 8 equations = 8 unknowns, then just solve it
 function computeHomography(src, dst) {
   const A = [];
   const b = [];
@@ -74,10 +65,10 @@ function computeHomography(src, dst) {
     A.push([0, 0, 0, x, y, 1, -v * x, -v * y]);
     b.push(v);
   }
-  return solveLinear(A, b); // null if the corners are degenerate
+  return solveLinear(A, b);
 }
 
-// Gaussian elimination with partial pivoting
+// gaussian elimination
 function solveLinear(A, b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
@@ -97,11 +88,10 @@ function solveLinear(A, b) {
   return M.map((row, i) => row[n] / row[i]);
 }
 
-// Dragging corners in the dev view
 function calibrationMousePressed() {
   const r = devRect();
   draggingCorner = -1;
-  let best = 30; // pixels
+  let best = 30;
   calibCorners.forEach(([cx, cy], i) => {
     const d = dist(mouseX, mouseY, r.x + cx * r.w, r.y + cy * r.h);
     if (d < best) {
@@ -128,7 +118,6 @@ function calibrationMouseReleased() {
 
 function drawCalibration() {
   const r = devRect();
-  // The projection's outline as the camera sees it
   stroke(255, 220, 120);
   strokeWeight(2);
   noFill();

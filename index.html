@@ -14,7 +14,7 @@
       display: block;
     }
 
-    /* Status line and dev button, top right, unobtrusive */
+    /* status + dev button top right */
     #hud {
       position: fixed;
       top: 12px;
@@ -69,10 +69,10 @@
     devButton.addEventListener('click', (e) => {
       e.stopPropagation();
       toggleDevMode();
-      devButton.blur(); // so P / space don't "click" it again
+      devButton.blur(); // otherwise space/enter clicks it again
     });
 
-    // Refresh the status line a few times a second
+    // keep the status text updated
     setInterval(() => {
       document.body.classList.toggle('dev', devMode);
       devButton.textContent = devMode ? 'back to piece (P)' : 'dev view (P)';
