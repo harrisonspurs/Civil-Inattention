@@ -20,11 +20,10 @@ const VISITOR_SPACE = 1.6; // real people are given more room than passers-by
 const NEAR_MISS_M = 0.85; // closer than anyone meant to get: a missed encounter
 const APPROACH_M = 3.5; // visitors sense each other at social distance (Hall)
 const CONNECT_M = 1.2; // close enough for two still visitors to connect
-// How many hands to track. Keep this equal to the number of hands you
-// actually expect: the tracker only skips its slow "search for new hands" step
-// once it has found this many, so a high number with fewer hands in view makes
-// every frame slow and the dots jumpy. 2 = smooth. 4 = two people, slower.
-const MAX_HANDS = 2;
+// How many hands to track at most. The tracker skips its "search for new
+// hands" step once it has found this many, so a higher limit costs speed when
+// fewer hands are in view. The "lite" hand model (below) wins that time back.
+const MAX_HANDS = 4;
 
 let metre; // pixels per metre
 let maxPush;
@@ -74,7 +73,9 @@ function startCamera() {
     cameraStatus = "camera on, loading hand model…";
   });
 
-  handPose = ml5.handPose({ maxHands: MAX_HANDS, flipped: true }, () => {
+  // "lite" is the smaller, faster hand model: plenty accurate for one
+  // fingertip, and it keeps tracking quick with up to 4 hands.
+  handPose = ml5.handPose({ maxHands: MAX_HANDS, modelType: "lite", flipped: true }, () => {
     cameraStatus = "hand model starting…";
     handPose.detectStart(capture, onHands);
   });
@@ -124,6 +125,7 @@ function draw() {
   }
 
   background(246, 244, 240, 80);
+  drawTraces();
 
   for (const agent of agents) {
     agent.update();
@@ -207,14 +209,33 @@ class Agent {
     this.velocity.setMag(lerp(this.velocity.mag(), pace, 0.06));
     this.velocity.limit(this.toStep(1.8));
     this.position.add(this.velocity);
-    this.wrap();
+
+    // Walked off the floor: they've gone on with their day. A stranger
+    // arrives from somewhere else in their place, so the crowd stays the
+    // same size but is never the same people for long.
+    const margin = 0.5 * metre;
+    if (
+      this.position.x < -margin || this.position.x > width + margin ||
+      this.position.y < -margin || this.position.y > height + margin
+    ) {
+      this.arriveFromEdge();
+    }
   }
 
-  wrap() {
-    if (this.position.x < 0) this.position.x = width;
-    if (this.position.x > width) this.position.x = 0;
-    if (this.position.y < 0) this.position.y = height;
-    if (this.position.y > height) this.position.y = 0;
+  // Start just off a random edge, heading roughly inwards, as a new person
+  arriveFromEdge() {
+    const fresh = new Agent();
+    Object.assign(this, fresh);
+
+    const edge = floor(random(4)); // 0 top, 1 right, 2 bottom, 3 left
+    const off = 0.4 * metre;
+    if (edge === 0) this.position.set(random(width), -off);
+    if (edge === 1) this.position.set(width + off, random(height));
+    if (edge === 2) this.position.set(random(width), height + off);
+    if (edge === 3) this.position.set(-off, random(height));
+
+    const inwards = [HALF_PI, PI, -HALF_PI, 0][edge];
+    this.velocity = p5.Vector.fromAngle(inwards + random(-1, 1)).mult(this.toStep(this.pace));
   }
 
   show() {

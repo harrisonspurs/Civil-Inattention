@@ -18,7 +18,13 @@ const MATCH_M = 3; // a hand this close to a visitor last update is the same per
 
 let visitors = [];
 let nextVisitorId = 0;
-let connections = new Map(); // "idA-idB" -> { a, b, strength }
+let connections = new Map(); // "idA-idB" -> { a, b, strength, trace }
+
+// Traces: the floor remembers where two strangers stopped for each other
+const TRACE_FROM = 0.6; // how formed a connection must be to leave a mark
+const TRACE_LIFE_MS = 3 * 60 * 1000; // fades over three minutes after they leave
+const MAX_TRACES = 40;
+let traces = [];
 
 // Test visitors
 let mouseVisitor = null;
@@ -59,8 +65,10 @@ class Person {
     // "1€ filter" used for smoothing noisy tracking input.
     const gap = p5.Vector.dist(this.position, this.target);
     // (Mouse and keys aren't noisy, so they just follow closely.)
-    const follow = this.source === "hand" ? map(gap, 0.05 * metre, 1 * metre, 0.1, 0.5, true) : 0.5;
-    this.position.lerp(this.target, follow);
+    const follow = this.source === "hand" ? map(gap, 0.03 * metre, 0.8 * metre, 0.08, 0.45, true) : 0.5;
+    // Scaled by frame time, so it feels the same if the laptop drops frames
+    const f = 1 - pow(1 - follow, min(deltaTime, 100) / 16.67);
+    this.position.lerp(this.target, f);
 
     // Fade in over about a second, fade out a little slower
     this.presence += this.isHere() ? 0.02 : -0.015;
@@ -95,11 +103,13 @@ function updateHandVisitors() {
 
   const tips = [];
   for (const hand of trackedHands) {
-    if ((hand.confidence ?? 1) < 0.5) continue;
-    const tip = hand.keypoints && hand.keypoints[8]; // index fingertip
-    if (!tip) continue;
-    const nx = tip.x / videoW();
-    const ny = tip.y / videoH();
+    // Low bar: a briefly unsure hand is better than a dot that blinks out
+    if ((hand.confidence ?? 1) < 0.3) continue;
+    const k = hand.keypoints;
+    if (!k || !k[8] || !k[7]) continue;
+    // Index fingertip, steadied slightly by the joint just below it
+    const nx = (0.75 * k[8].x + 0.25 * k[7].x) / videoW();
+    const ny = (0.75 * k[8].y + 0.25 * k[7].y) / videoH();
     const floorPos = cameraToFloor(nx, ny);
     // Ignore hands outside the projection (calibration decides where that is)
     if (floorPos.x < -20 || floorPos.x > width + 20 || floorPos.y < -20 || floorPos.y > height + 20) continue;
@@ -115,11 +125,16 @@ function updateHandVisitors() {
   }
   pairs.sort((p, q) => p.d - q.d);
 
+  // A visitor whose hand just dropped out (still fading) can be reclaimed by
+  // a hand anywhere, so a tracking blip keeps the same dot and colour rather
+  // than spawning a "new person". Nearest pairs are still matched first.
   const taken = new Set();
   for (const { t, v, d } of pairs) {
-    if (t.used || taken.has(v) || d > MATCH_M * metre) continue;
+    const limit = v.isHere() ? MATCH_M * metre : Infinity;
+    if (t.used || taken.has(v) || d > limit) continue;
     t.used = true;
     taken.add(v);
+    if (!v.isHere() && d > MATCH_M * metre) v.position = t.pos.copy(); // reappeared elsewhere
     v.target = t.pos;
     v.rawTip = t.raw;
     v.lastSeen = millis();
@@ -199,6 +214,23 @@ function updateConnections() {
   }
   for (const key of connections.keys()) if (!live.has(key)) connections.delete(key);
 
+  // A connection that has properly formed leaves a trace where it happened
+  for (const c of connections.values()) {
+    if (!c.trace && c.strength > TRACE_FROM) {
+      c.trace = { x: 0, y: 0, strength: 0, lastActive: 0 };
+      traces.push(c.trace);
+      if (traces.length > MAX_TRACES) traces.shift(); // oldest goes first
+    }
+    if (c.trace && c.strength > 0) {
+      const mid = p5.Vector.add(c.a.position, c.b.position).div(2);
+      c.trace.x = mid.x;
+      c.trace.y = mid.y;
+      c.trace.strength = max(c.trace.strength, c.strength);
+      c.trace.lastActive = millis();
+    }
+  }
+  traces = traces.filter((t) => millis() - t.lastActive < TRACE_LIFE_MS);
+
   for (const v of visitors) v.bond = 0;
   for (const c of connections.values()) {
     c.a.bond = max(c.a.bond, c.strength);
@@ -245,6 +277,21 @@ function drawConnections() {
     glow.setAlpha(25 * ring * v.presence);
     fill(glow);
     ellipse(v.position.x, v.position.y, (0.5 + ring * 0.8) * metre);
+  }
+}
+
+// Soft warm marks under everything else. Fade is eased so a trace lingers,
+// then slips away near the end rather than dimming at a steady rate.
+function drawTraces() {
+  noStroke();
+  for (const t of traces) {
+    const age = (millis() - t.lastActive) / TRACE_LIFE_MS; // 0 fresh, 1 gone
+    const fade = t.strength * (1 - age * age);
+    // A few stacked circles make a soft-edged blot
+    for (let i = 8; i >= 1; i--) {
+      fill(232, 160, 90, 4.5 * fade);
+      ellipse(t.x, t.y, (0.4 + i * 0.15) * metre);
+    }
   }
 }
 
