@@ -13,8 +13,8 @@ const VISITOR_COLOURS = [
   [196, 160, 58], // mustard
   [92, 98, 168], // indigo
 ];
-const LOST_GRACE_MS = 350; // the tracker drops the odd frame; don't fade for that
-const MATCH_M = 1.5; // a hand this close to a visitor last frame is the same person
+const LOST_GRACE_MS = 500; // the tracker drops the odd frame; don't fade for that
+const MATCH_M = 3; // a hand this close to a visitor last update is the same person
 
 let visitors = [];
 let nextVisitorId = 0;
@@ -53,7 +53,14 @@ class Person {
 
   update() {
     const before = this.position.copy();
-    this.position.lerp(this.target, 0.4);
+
+    // Adaptive smoothing: tiny movements (tracker jitter) are followed
+    // slowly, big movements (actually walking) quickly. The same idea as the
+    // "1€ filter" used for smoothing noisy tracking input.
+    const gap = p5.Vector.dist(this.position, this.target);
+    // (Mouse and keys aren't noisy, so they just follow closely.)
+    const follow = this.source === "hand" ? map(gap, 0.05 * metre, 1 * metre, 0.1, 0.5, true) : 0.5;
+    this.position.lerp(this.target, follow);
 
     // Fade in over about a second, fade out a little slower
     this.presence += this.isHere() ? 0.02 : -0.015;
@@ -81,6 +88,11 @@ class Person {
 // Match this frame's hands to last frame's visitors, nearest first.
 // A hand with no visitor nearby is someone new arriving.
 function updateHandVisitors() {
+  // Only act on genuinely new tracking results; between them, visitors just
+  // keep gliding towards their last known position.
+  if (!handsFresh) return;
+  handsFresh = false;
+
   const tips = [];
   for (const hand of trackedHands) {
     if ((hand.confidence ?? 1) < 0.5) continue;

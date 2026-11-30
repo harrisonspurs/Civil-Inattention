@@ -20,7 +20,11 @@ const VISITOR_SPACE = 1.6; // real people are given more room than passers-by
 const NEAR_MISS_M = 0.85; // closer than anyone meant to get: a missed encounter
 const APPROACH_M = 3.5; // visitors sense each other at social distance (Hall)
 const CONNECT_M = 1.2; // close enough for two still visitors to connect
-const MAX_HANDS = 6; // up to three people holding up both hands
+// How many hands to track. Keep this equal to the number of hands you
+// actually expect: the tracker only skips its slow "search for new hands" step
+// once it has found this many, so a high number with fewer hands in view makes
+// every frame slow and the dots jumpy. 2 = smooth. 4 = two people, slower.
+const MAX_HANDS = 2;
 
 let metre; // pixels per metre
 let maxPush;
@@ -76,9 +80,19 @@ function startCamera() {
   });
 }
 
+let handsFresh = false; // new tracking results since last frame?
+let trackerUpdates = 0;
+let trackerFps = 0; // how many times a second the tracker reports, shown in dev view
+setInterval(() => {
+  trackerFps = trackerUpdates;
+  trackerUpdates = 0;
+}, 1000);
+
 function onHands(hands) {
   cameraStatus = "tracking"; // only set once the model is genuinely returning results
   trackedHands = hands || [];
+  handsFresh = true;
+  trackerUpdates++;
 }
 
 function videoW() {
@@ -94,9 +108,12 @@ function setScale() {
   maxPush = 0.0012 * metre;
 }
 
+let everyone = []; // visitors + crowd, rebuilt once a frame (not once per agent)
+
 function draw() {
   updateVisitors();
   warmSpots = activeConnections();
+  everyone = [...visitors, ...agents];
   updateSound();
 
   if (devMode) {
@@ -153,7 +170,7 @@ class Agent {
     // Politeness: ease away from anyone inside that space, more strongly the
     // closer they are. This separation behaviour follows the steering
     // approach described by Reynolds (1987).
-    for (const person of [...visitors, ...agents]) {
+    for (const person of everyone) {
       if (person === this) continue;
 
       const distance = dist(this.position.x, this.position.y, person.position.x, person.position.y);
@@ -210,7 +227,7 @@ class Agent {
 }
 
 function drawNearMisses() {
-  const people = [...visitors, ...agents];
+  const people = everyone;
 
   for (let i = 0; i < people.length; i++) {
     for (let j = i + 1; j < people.length; j++) {
@@ -296,7 +313,8 @@ function drawDevView() {
   const lines = [
     "DEV VIEW  (P to go back)",
     "camera: " + cameraStatus,
-    "hands: " + trackedHands.length + "    visitors: " + visitors.length,
+    "hands: " + trackedHands.length + "    visitors: " + visitors.length +
+      "    tracker: " + trackerFps + "/s   draw: " + round(frameRate()) + "/s",
     "strongest connection: " + nf(max([0, ...[...connections.values()].map((c) => c.strength)]), 1, 2),
     "sound: " + (soundOn ? "on" : "off") + " (S)    mouse visitor: " + (mouseEnabled ? "on" : "off") + " (M)",
     "",
