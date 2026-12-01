@@ -1,8 +1,17 @@
-// each visitor hums a note from A major. on your own you're a bit out of
-// tune, connect with someone and you both slide into tune.
+// each visitor gets a note. on your own you're a bit out of tune,
+// connect with someone and you both slide into tune.
 // browsers block sound til you press something, so S turns it on
 
-const NOTES = [110, 164.81, 220, 277.18, 329.63, 440];
+// chords from the key of A major. first 3 people get A major, next 3 get
+// B minor and so on, so every meeting sounds a bit different
+const CHORDS = [
+  { name: "A major", notes: [220.0, 277.18, 329.63], letters: ["A", "C#", "E"] },
+  { name: "B minor", notes: [246.94, 293.66, 369.99], letters: ["B", "D", "F#"] },
+  { name: "C# minor", notes: [277.18, 329.63, 415.3], letters: ["C#", "E", "G#"] },
+  { name: "D major", notes: [293.66, 369.99, 440.0], letters: ["D", "F#", "A"] },
+  { name: "E major", notes: [329.63, 415.3, 493.88], letters: ["E", "G#", "B"] },
+  { name: "F# minor", notes: [185.0, 220.0, 277.18], letters: ["F#", "A", "C#"] },
+];
 const DETUNE = 0.035; // how out of tune you are alone
 
 let audioCtx = null;
@@ -18,6 +27,7 @@ function startSound() {
       masterGain.connect(audioCtx.destination);
     }
     audioCtx.resume();
+    if (!crowdLoadStarted) loadCrowdRecording();
     masterGain.gain.setTargetAtTime(0.6, audioCtx.currentTime, 0.4);
     soundOn = true;
   } catch (e) {
@@ -37,7 +47,9 @@ function toggleSound() {
 
 class Voice {
   constructor(id) {
-    this.base = NOTES[id % NOTES.length];
+    const chord = CHORDS[floor(id / 3) % CHORDS.length];
+    this.base = chord.notes[id % 3];
+    this.label = chord.letters[id % 3] + " (" + chord.name + ")";
     this.direction = id % 2 === 0 ? 1 : -1; // some go sharp, some flat
     this.phase = Math.random() * 1000;
 
@@ -67,15 +79,79 @@ class Voice {
   }
 }
 
-// crowd noise, all made from filtered noise, no recordings.
-// murmur in the background + little bursts that sound like syllables,
-// so you hear people talking but can't make out anything.
-// goes quieter when people connect, like the city fades out for them
+// crowd noise. plays a real recording from the sounds folder if there is
+// one, otherwise makes fake crowd noise from filtered noise.
+// either way it goes quieter + muffled when people connect
 
+const CROWD_FILES = ["sounds/crowd.mp3", "sounds/crowd.wav", "sounds/crowd.m4a"];
+const RECORDING_LEVEL = 0.35; // turn this up/down to taste for your recording
 const CROWD_LEVEL = 0.035;
 const BABBLE_LEVEL = 0.012;
 
 let crowd = null;
+let crowdRecording = null;
+let crowdLoadStarted = false;
+let crowdLoadDone = false;
+
+async function loadCrowdRecording() {
+  crowdLoadStarted = true;
+  for (const file of CROWD_FILES) {
+    try {
+      const res = await fetch(file);
+      if (!res.ok) continue;
+      crowdRecording = await audioCtx.decodeAudioData(await res.arrayBuffer());
+      break;
+    } catch (e) {
+      // not there or can't play it, try the next one
+    }
+  }
+  crowdLoadDone = true;
+}
+
+function startRecordedCrowd() {
+  // muffles the city when people connect
+  const muffle = audioCtx.createBiquadFilter();
+  muffle.type = "lowpass";
+  muffle.frequency.value = 12000;
+
+  const gain = audioCtx.createGain();
+  gain.gain.value = 0;
+  muffle.connect(gain).connect(masterGain);
+
+  crowd = { recorded: true, gain, muffle, nextLoopAt: 0 };
+  playRecordingLoop(audioCtx.currentTime);
+}
+
+// each loop fades in over the end of the last one so you can't hear the join
+function playRecordingLoop(when) {
+  const dur = crowdRecording.duration;
+  const fade = Math.min(3, dur / 4);
+
+  const source = audioCtx.createBufferSource();
+  source.buffer = crowdRecording;
+  const xfade = audioCtx.createGain();
+  xfade.gain.setValueAtTime(0, when);
+  xfade.gain.linearRampToValueAtTime(1, when + fade);
+  xfade.gain.setValueAtTime(1, when + dur - fade);
+  xfade.gain.linearRampToValueAtTime(0, when + dur);
+
+  source.connect(xfade).connect(crowd.muffle);
+  source.start(when);
+  crowd.nextLoopAt = when + dur - fade;
+}
+
+function updateRecordedCrowd(t, hush, busy) {
+  if (t > crowd.nextLoopAt - 1) playRecordingLoop(crowd.nextLoopAt);
+  crowd.gain.gain.setTargetAtTime(RECORDING_LEVEL * busy * hush, t, 0.5);
+  // fully connected = sounds like it's through a wall
+  crowd.muffle.frequency.setTargetAtTime(map(hush, 0.35, 1, 700, 12000, true), t, 0.5);
+}
+
+function crowdMode() {
+  if (!audioCtx) return "off";
+  if (!crowdLoadDone) return "loading…";
+  return crowdRecording ? "recording" : "generated (no sounds/crowd file)";
+}
 
 // pink noise, less harsh than white noise
 function makeNoiseBuffer(seconds) {
@@ -146,6 +222,8 @@ function updateCrowd() {
   const hush = 1 - 0.65 * strongest;
   const busy = agents.length / 50; // more dots = louder
 
+  if (crowd.recorded) return updateRecordedCrowd(t, hush, busy);
+
   const swell = 1 + 0.25 * Math.sin(t * 0.3); // slow in and out
   crowd.gain.gain.setTargetAtTime(CROWD_LEVEL * busy * swell * hush, t, 0.5);
 
@@ -157,8 +235,8 @@ function updateCrowd() {
 
 function updateSound() {
   if (!audioCtx) return;
-  if (!crowd) startCrowd();
-  updateCrowd();
+  if (!crowd && crowdLoadDone) crowdRecording ? startRecordedCrowd() : startCrowd();
+  if (crowd) updateCrowd();
   for (const v of visitors) {
     if (!v.voice) v.voice = new Voice(v.id);
     v.voice.update(v.presence, v.bond);

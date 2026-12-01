@@ -303,6 +303,8 @@ function drawDevView() {
       "    tracker: " + trackerFps + "/s   draw: " + round(frameRate()) + "/s",
     "strongest connection: " + nf(max([0, ...[...connections.values()].map((c) => c.strength)]), 1, 2),
     "sound: " + (soundOn ? "on" : "off") + " (S)    mouse visitor: " + (mouseEnabled ? "on" : "off") + " (M)",
+    "crowd: " + crowdMode(),
+    "notes: " + (visitors.filter((v) => v.voice).map((v) => v.voice.label).join(", ") || "-"),
     "",
     "Calibrate: drag the 4 yellow corners onto the",
     "corners of the projection as the camera sees it.",
@@ -310,7 +312,7 @@ function drawDevView() {
   ];
   noStroke();
   fill(0, 170);
-  rect(12, 12, 400, 22 + lines.length * 18, 4);
+  rect(12, 12, 520, 22 + lines.length * 18, 4);
   fill(255);
   textFont("monospace");
   textSize(13);
