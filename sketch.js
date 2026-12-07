@@ -108,6 +108,52 @@ function draw() {
   drawNearMisses();
   drawConnections();
   for (const v of visitors) v.show();
+  if (showTracking) drawTrackingInset();
+}
+
+// D shows a little camera window with your hands being tracked (hidden, for demos)
+let showTracking = false;
+
+const HAND_BONES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+];
+
+function drawTrackingInset() {
+  if (!usesCamera() || !capture || capture.elt.readyState < 2) return;
+  const w = width * 0.26;
+  const h = (w * videoH()) / videoW();
+  const x = width - w - 20;
+  const y = height - h - 20;
+
+  image(capture, x, y, w, h);
+  const toInset = (k) => createVector(x + (k.x / videoW()) * w, y + (k.y / videoH()) * h);
+
+  for (const hand of trackedHands) {
+    if (!hand.keypoints) continue;
+    const pts = hand.keypoints.map(toInset);
+    stroke(255, 200);
+    strokeWeight(1.5);
+    for (const [a, b] of HAND_BONES) line(pts[a].x, pts[a].y, pts[b].x, pts[b].y);
+    noStroke();
+    fill(255);
+    for (const p of pts) ellipse(p.x, p.y, 4);
+  }
+
+  // ring each fingertip in its dot's colour
+  noFill();
+  strokeWeight(3);
+  for (const v of visitors) {
+    if (!v.rawTip) continue;
+    stroke(v.colour);
+    ellipse(x + v.rawTip.x * w, y + v.rawTip.y * h, 22);
+  }
+
+  noFill();
+  stroke(43);
+  strokeWeight(1);
+  rect(x, y, w, h);
 }
 
 class Agent {

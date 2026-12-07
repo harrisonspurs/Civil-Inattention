@@ -66,6 +66,7 @@ document.getElementById("calib-done").addEventListener("click", () => {
 
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") backToMenu();
+  if (e.key === "d" || e.key === "D") showTracking = !showTracking;
 });
 // in fullscreen the browser eats esc itself, so catch it leaving fullscreen
 document.addEventListener("fullscreenchange", () => {
