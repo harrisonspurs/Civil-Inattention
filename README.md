@@ -8,7 +8,7 @@ An interactive floor projection made in p5.js. A crowd of strangers is seen from
 
 **Live version:** https://harrisonspurs.github.io/Civil-Inattention/
 
-**Demo video:** [demo.mp4](demo.mp4) shows the piece as a floor installation, with two visitors meeting.
+**Demo video:** [demo.mp4](demo.mp4) walks through the piece as a floor installation: one visitor, then a meeting, then two more pairs.
 
 ## Ways to view it
 
