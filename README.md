@@ -8,6 +8,8 @@ An interactive floor projection made in p5.js. A crowd of strangers is seen from
 
 **Live version:** https://harrisonspurs.github.io/Civil-Inattention/
 
+**Demo video:** [demo.mp4](demo.mp4) shows the piece as a floor installation, with two visitors meeting.
+
 ## Ways to view it
 
 The start screen has three options. Press esc at any point to come back to it.
@@ -44,6 +46,7 @@ Crowd recording: "Busy Town Square" by freesound_community, via Pixabay (Pixabay
 - `sound.js`: notes and the crowd recording
 - `calibration.js`: projector calibration
 - `sounds/crowd.mp3`: the crowd recording
+- `demo.mp4`: demo video of the installation
 - `menu.js`: the start screen and switching between modes
 
 ## References
