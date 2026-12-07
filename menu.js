@@ -33,7 +33,7 @@ function enter(m) {
 }
 
 function backToMenu() {
-  if (mode === "menu" || mode === "preview") return;
+  if (mode === "menu") return;
   if (document.fullscreenElement) document.exitFullscreen();
   setMode("menu");
 }

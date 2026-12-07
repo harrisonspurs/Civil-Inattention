@@ -1,6 +1,6 @@
 // crowd from above for a floor projection. everything's in metres
 // modes (picked on the start screen, see menu.js):
-// menu, webcam, mouse, projector, calibrate, preview (for mockup.html)
+// menu, webcam, mouse, projector, calibrate
 
 const FLOOR_WIDTH_M = 14; // how wide the floor is irl
 const CROWD_DENSITY = 0.4; // people per m², busy pavement vibes
@@ -13,7 +13,7 @@ const APPROACH_M = 3.5; // social distance (Hall)
 const CONNECT_M = 1.2;
 const MAX_HANDS = 4;
 
-let mode = new URLSearchParams(location.search).has("preview") ? "preview" : "menu";
+let mode = "menu";
 
 let metre; // pixels per metre
 let maxPush;

@@ -6,7 +6,7 @@ The title is Erving Goffman's term for the way strangers in public notice each o
 
 An interactive floor projection made in p5.js. A crowd of strangers is seen from above, walking through a city. They politely step around each other and around you. If you stand still, the crowd gives you a wider berth. If two people walk towards each other, a line forms between them, and if they stop together the crowd around them slows down and softens, the city noise fades out, and their two notes drift into tune. When they leave, a warm mark stays on the floor for a few minutes where they met.
 
-**Live version:** https://harrisonspurs.github.io/Generative-Art/
+**Live version:** https://harrisonspurs.github.io/Civil-Inattention/
 
 ## Ways to view it
 
@@ -45,7 +45,6 @@ Crowd recording: "Busy Town Square" by freesound_community, via Pixabay (Pixabay
 - `calibration.js`: projector calibration
 - `sounds/crowd.mp3`: the crowd recording
 - `menu.js`: the start screen and switching between modes
-- `mockup.html`: a mockup of the installation set up in a room
 
 ## References
 
