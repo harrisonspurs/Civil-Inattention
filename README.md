@@ -1,6 +1,8 @@
-# Proximity Without Contact
+# Civil Inattention
 
 *Cities teach us to leave each other alone, and that same politeness is what makes it so rare and so powerful when two strangers stop.*
+
+The title is Erving Goffman's term for the way strangers in public notice each other, then politely look away.
 
 An interactive floor projection made in p5.js. A crowd of strangers is seen from above, walking through a city. They politely step around each other and around you. If you stand still, the crowd gives you a wider berth. If two people walk towards each other, a line forms between them, and if they stop together the crowd around them slows down and softens, the city noise fades out, and their two notes drift into tune. When they leave, a warm mark stays on the floor for a few minutes where they met.
 
