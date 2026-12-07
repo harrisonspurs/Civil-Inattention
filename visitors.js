@@ -1,4 +1,4 @@
-// real people. each hand = one dot, mouse + arrows are for testing
+// real people. hands in webcam/projector mode, mouse + arrow keys in mouse mode
 
 const VISITOR_COLOURS = [
   [214, 105, 60],
@@ -22,9 +22,8 @@ let traces = [];
 
 let mouseVisitor = null;
 let keysVisitor = null;
-let mouseEnabled = true;
 let mouseInside = false;
-let keysEnabled = false;
+let keysUsed = false;
 
 class Person {
   constructor(source, x, y) {
@@ -33,7 +32,7 @@ class Person {
     this.colour = color(...VISITOR_COLOURS[this.id % VISITOR_COLOURS.length]);
     this.position = createVector(x, y);
     this.target = this.position.copy();
-    this.rawTip = null; // fingertip in the camera image (0-1), for dev view
+    this.rawTip = null; // fingertip in the camera image (0-1), for calibration view
     this.speed = 0;
     this.stillness = 0;
     this.presence = 0; // fades 0 to 1 when they arrive
@@ -75,15 +74,14 @@ class Person {
 
   show() {
     noStroke();
-    const c = color(red(this.colour), green(this.colour), blue(this.colour), 255 * this.presence);
-    fill(c);
+    fill(red(this.colour), green(this.colour), blue(this.colour), 255 * this.presence);
     ellipse(this.position.x, this.position.y, (0.35 + 0.15 * this.presence) * metre);
   }
 }
 
 // match new hands to existing dots, closest first. leftover hand = new person
 function updateHandVisitors() {
-  if (!handsFresh) return; // only bother when the tracker has new data
+  if (!usesCamera() || !handsFresh) return; // only bother when the tracker has new data
   handsFresh = false;
 
   const tips = [];
@@ -133,8 +131,11 @@ function updateHandVisitors() {
   for (const v of handVisitors) if (!v.isHere()) v.rawTip = null;
 }
 
-function updateTestVisitors() {
-  if (mouseEnabled && mouseInside) {
+// mouse = one visitor, arrow keys = a second one (shows up on first press)
+function updateMouseVisitors() {
+  if (mode !== "mouse") return;
+
+  if (mouseInside) {
     if (!mouseVisitor || mouseVisitor.isGone()) {
       mouseVisitor = new Person("mouse", mouseX, mouseY);
       visitors.push(mouseVisitor);
@@ -143,8 +144,7 @@ function updateTestVisitors() {
     mouseVisitor.lastSeen = millis();
   }
 
-  // arrows only, S is the sound key
-  if (keysEnabled) {
+  if (keysUsed) {
     if (!keysVisitor || keysVisitor.isGone()) {
       keysVisitor = new Person("keys", width * 0.65, height / 2);
       visitors.push(keysVisitor);
@@ -163,7 +163,7 @@ function updateTestVisitors() {
 
 function updateVisitors() {
   updateHandVisitors();
-  updateTestVisitors();
+  updateMouseVisitors();
   for (const v of visitors) v.update();
 
   for (const v of visitors) if (v.isGone() && v.voice) v.voice.stop();
@@ -272,3 +272,6 @@ function drawTraces() {
 
 document.addEventListener("mousemove", () => (mouseInside = true));
 document.documentElement.addEventListener("mouseleave", () => (mouseInside = false));
+window.addEventListener("keydown", (e) => {
+  if (e.key.startsWith("Arrow")) keysUsed = true;
+});

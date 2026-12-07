@@ -1,21 +1,50 @@
-# Generative Art
+# Proximity Without Contact
 
 *Cities teach us to leave each other alone, and that same politeness is what makes it so rare and so powerful when two strangers stop.*
 
-A p5.js prototype for a floor-projection piece about distance, avoidance, and connection in shared public space. A crowd is seen from above. Passers-by politely step around each other and around you. Standing still opens a clearing around you, because a stationary person in a flow gets a wider berth. Two people who stand still together connect, and the crowd nearby slows down and softens.
+An interactive floor projection made in p5.js. A crowd of strangers is seen from above, walking through a city. They politely step around each other and around you. If you stand still, the crowd gives you a wider berth. If two people walk towards each other, a line forms between them, and if they stop together the crowd around them slows down and softens, the city noise fades out, and their two notes drift into tune. When they leave, a warm mark stays on the floor for a few minutes where they met.
 
-## Run it
+**Live version:** https://harrisonspurs.github.io/Generative-Art/
 
-Open `index.html` in a browser.
+## Ways to view it
 
-- Move the mouse to control the orange visitor.
-- Use the arrow keys or W/A/S/D to control the blue visitor.
-- Click to add another passer-by.
+The start screen has three options. Press esc at any point to come back to it.
 
-Try it in this order: let the crowd flow past; hold one visitor still and watch the clearing open; then bring both visitors together and stop.
+- **Webcam:** each hand you hold up to the camera is a person. Walk two of them together and hold still.
+- **Mouse and arrow keys:** for computers without a camera. The mouse is one person, the arrow keys are another.
+- **Projector:** the full installation, fullscreen with a camera looking down at the floor.
 
-## Scale
+The camera needs the page to be opened over https or localhost, so use the live link above or VS Code's Live Server rather than opening `index.html` directly.
 
-Everything is measured in metres and scaled by `FLOOR_WIDTH_M`, the real width of the projected floor. Change that one number to rescale the piece: a smaller value makes a tighter, more crowded space, a larger one a wider and emptier one. `CROWD_DENSITY` is people per square metre, so the crowd stays a crowd at any size.
+## Setting up the installation
 
-The sketch is influenced by Erving Goffman's idea of civil inattention, Georg Simmel's writing on urban reserve, and Craig Reynolds' separation steering. The noise wander is adapted from Daniel Shiffman's *The Nature of Code*.
+1. Point the projector and a webcam down at the floor, both covering the same area.
+2. Set `FLOOR_WIDTH_M` at the top of `sketch.js` to the real width of the projected image in metres. Everything in the piece is measured in metres, so this keeps people and distances life-sized.
+3. Open the live link, pick **Projector**, and drag the four corners onto the edges of the projection as the camera sees it. This is saved in the browser, so it only needs doing once per setup.
+
+## How it works
+
+- **The crowd** uses separation steering (Reynolds, 1987), so each passer-by eases away from anyone inside their personal space, and Perlin noise for wandering (adapted from Shiffman's *The Nature of Code*). People leave from the edges and new strangers arrive.
+- **Visitors** are tracked with ml5.js HandPose. A visitor who stands still builds up "stillness", and the crowd gives them more room the longer they stay.
+- **Connections** follow Hall's proxemics: a line appears at social distance (3.5 m) and warms in colour as two visitors get closer. Close and still for long enough, they connect.
+- **Calibration** maps the camera image onto the floor with a homography worked out from the four corners.
+- **Sound** is made with the Web Audio API. Each visitor gets a note from the chords of A major, three people per chord, so every meeting sounds different. Alone, a note sits slightly out of tune; connected, both notes slide into tune. Underneath is a real crowd recording that gets quieter and muffled when people connect.
+
+## Files
+
+- `index.html`: the page and start screen
+- `sketch.js`: the crowd and the main loop
+- `visitors.js`: visitors, connections and traces
+- `sound.js`: notes and the crowd recording
+- `calibration.js`: projector calibration
+- `menu.js`: the start screen and switching between modes
+- `mockup.html`: a mockup of the installation set up in a room
+
+## References
+
+- Goffman, E. (1963) *Behavior in Public Places*. New York: Free Press.
+- Hall, E. T. (1966) *The Hidden Dimension*. New York: Doubleday.
+- Reynolds, C. W. (1987) 'Flocks, herds and schools: a distributed behavioral model', *Computer Graphics*, 21(4), pp. 25–34.
+- Shiffman, D. (2012) *The Nature of Code*. Available at: https://natureofcode.com
+- Simmel, G. (1903) 'The Metropolis and Mental Life'.
+- p5.js (https://p5js.org) and ml5.js HandPose (https://ml5js.org)

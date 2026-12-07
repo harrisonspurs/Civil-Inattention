@@ -3,58 +3,184 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>p5 prototype</title>
+  <title>Proximity Without Contact</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <style>
     html, body {
       margin: 0;
       overflow: hidden;
+      background: #f6f4f0;
+      font-family: 'Space Mono', monospace;
+      color: #2b2b2b;
     }
 
-    canvas {
-      display: block;
-    }
+    canvas { display: block; }
 
-    /* status + dev button top right */
-    #hud {
+    body.no-cursor, body.no-cursor * { cursor: none; }
+
+    [hidden] { display: none !important; }
+
+    /* start screen sits over the crowd so you can see it moving behind */
+    #menu {
       position: fixed;
-      top: 12px;
-      right: 14px;
+      inset: 0;
+      background: rgba(246, 244, 240, 0.84);
       display: flex;
-      gap: 12px;
       align-items: center;
-      font: 11px/1.5 monospace;
-      color: rgba(40, 40, 40, 0.55);
-      z-index: 10;
+      padding: 0 8vw;
     }
 
-    #status {
-      white-space: pre;
-      pointer-events: none;
+    .menu-inner { max-width: 36rem; }
+
+    h1 {
+      font-size: clamp(1.6rem, 3.2vw, 2.4rem);
+      font-weight: 700;
+      line-height: 1.15;
+      margin: 0 0 1rem;
     }
 
-    #dev-button {
+    .concept {
+      font-style: italic;
+      font-size: 0.95rem;
+      line-height: 1.6;
+      color: #5c5a55;
+      margin: 0 0 2.5rem;
+    }
+
+    .modes {
+      list-style: none;
+      padding: 0;
+      margin: 0 0 2.5rem;
+    }
+
+    .modes li { margin-bottom: 1.4rem; }
+
+    button {
       font: inherit;
       color: inherit;
-      background: rgba(255, 255, 255, 0.5);
-      border: 1px solid rgba(40, 40, 40, 0.3);
-      border-radius: 3px;
-      padding: 2px 8px;
+      background: none;
+      border: 0;
+      padding: 0;
       cursor: pointer;
     }
 
-    body.dev #hud { color: rgba(255, 255, 255, 0.7); }
-    body.dev #status { display: none; }
-    body.dev #dev-button {
-      background: rgba(0, 0, 0, 0.5);
-      border-color: rgba(255, 255, 255, 0.4);
+    .modes button[data-mode] {
+      font-size: 1.1rem;
+      font-weight: 700;
+      text-decoration: underline;
+      text-decoration-thickness: 1px;
+      text-underline-offset: 4px;
+    }
+
+    .modes button:hover,
+    .modes button:focus-visible { color: #c95f33; }
+
+    button:focus-visible {
+      outline: 2px solid #c95f33;
+      outline-offset: 3px;
+    }
+
+    .modes p {
+      margin: 0.3rem 0 0;
+      font-size: 0.82rem;
+      line-height: 1.5;
+      color: #5c5a55;
+    }
+
+    #recalibrate {
+      font-size: 0.82rem;
+      text-decoration: underline;
+      margin-top: 0.3rem;
+      color: #5c5a55;
+    }
+
+    .foot {
+      font-size: 0.78rem;
+      color: #8a877f;
+      margin: 0;
+    }
+
+    /* calibration instructions, on the dark camera view */
+    #calibrate-panel {
+      position: fixed;
+      top: 120px;
+      left: 100px;
+      max-width: 26rem;
+      padding: 1rem 1.2rem;
+      background: rgba(0, 0, 0, 0.72);
+      color: #f6f4f0;
+      font-size: 0.82rem;
+      line-height: 1.55;
+    }
+
+    #calibrate-panel p { margin: 0 0 0.9rem; }
+
+    #calibrate-panel button {
+      border: 1px solid rgba(246, 244, 240, 0.6);
+      padding: 0.3rem 0.8rem;
+      margin-right: 0.5rem;
+    }
+
+    #calib-done {
+      background: #f6f4f0;
+      color: #2b2b2b;
+    }
+
+    /* little hint bottom left, fades out */
+    #note {
+      position: fixed;
+      left: 20px;
+      bottom: 16px;
+      font-size: 0.75rem;
+      color: #6b6860;
+      opacity: 0;
+      transition: opacity 0.8s;
+      pointer-events: none;
+    }
+
+    #note.shown { opacity: 1; }
+
+    @media (prefers-reduced-motion: reduce) {
+      #note { transition: none; }
     }
   </style>
 </head>
 <body>
-  <div id="hud">
-    <span id="status">starting…</span>
-    <button id="dev-button" type="button">dev view (P)</button>
+  <div id="menu" hidden>
+    <div class="menu-inner">
+      <h1>Proximity Without Contact</h1>
+      <p class="concept">Cities teach us to leave each other alone, and that same politeness is what makes it so rare and so powerful when two strangers stop.</p>
+
+      <ul class="modes">
+        <li>
+          <button type="button" data-mode="webcam">Webcam</button>
+          <p>Each hand you hold up is a person. Walk two of them together and stay still.</p>
+        </li>
+        <li>
+          <button type="button" data-mode="mouse">Mouse and arrow keys</button>
+          <p>No camera needed. The mouse is one person, the arrow keys are another.</p>
+        </li>
+        <li>
+          <button type="button" data-mode="projector">Projector</button>
+          <p>The full installation, fullscreen with the camera above the floor. Lines the camera up the first time.</p>
+          <button type="button" id="recalibrate" hidden>Recalibrate the camera</button>
+        </li>
+      </ul>
+
+      <p class="foot">Best with sound on. Press esc to come back here.</p>
+    </div>
   </div>
+
+  <div id="calibrate-panel" hidden>
+    <p>Line the camera up with the projection. Drag the four yellow corners onto the corners of the projected image as the camera sees it, using the white border as a guide.</p>
+    <p>Hold up a finger to check: the small map shows where people will land.</p>
+    <button type="button" id="calib-reset">Reset corners</button>
+    <button type="button" id="calib-done">Done</button>
+  </div>
+
+  <div id="note" aria-live="polite"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/p5@1.11.1/lib/p5.min.js"></script>
   <script src="https://unpkg.com/ml5@1/dist/ml5.min.js"></script>
@@ -62,22 +188,6 @@
   <script src="visitors.js"></script>
   <script src="sound.js"></script>
   <script src="sketch.js"></script>
-
-  <script>
-    const devButton = document.getElementById('dev-button');
-    devButton.addEventListener('mousedown', (e) => e.stopPropagation());
-    devButton.addEventListener('click', (e) => {
-      e.stopPropagation();
-      toggleDevMode();
-      devButton.blur(); // otherwise space/enter clicks it again
-    });
-
-    // keep the status text updated
-    setInterval(() => {
-      document.body.classList.toggle('dev', devMode);
-      devButton.textContent = devMode ? 'back to piece (P)' : 'dev view (P)';
-      document.getElementById('status').textContent = statusLine();
-    }, 150);
-  </script>
+  <script src="menu.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // crowd from above for a floor projection. everything's in metres
-// keys: P dev view, S sound, M mouse dot on/off, K keys dot off,
-// R reset calibration (in dev view), arrows = test dot
+// modes (picked on the start screen, see menu.js):
+// menu, webcam, mouse, projector, calibrate, preview (for mockup.html)
 
 const FLOOR_WIDTH_M = 14; // how wide the floor is irl
 const CROWD_DENSITY = 0.4; // people per m², busy pavement vibes
@@ -11,7 +11,9 @@ const VISITOR_SPACE = 1.6; // real people get a bit more room
 const NEAR_MISS_M = 0.85;
 const APPROACH_M = 3.5; // social distance (Hall)
 const CONNECT_M = 1.2;
-const MAX_HANDS = 4; // more = slower tracking, lite model makes up for it
+const MAX_HANDS = 4;
+
+let mode = new URLSearchParams(location.search).has("preview") ? "preview" : "menu";
 
 let metre; // pixels per metre
 let maxPush;
@@ -22,8 +24,8 @@ let everyone = [];
 let handPose;
 let capture;
 let trackedHands = [];
+let handsFresh = false;
 let cameraStatus = "starting camera…";
-let devMode = false;
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
@@ -34,18 +36,21 @@ function setup() {
   for (let i = 0; i < floor(floorArea * CROWD_DENSITY); i++) {
     agents.push(new Agent());
   }
+}
 
-  startCamera();
+function usesCamera() {
+  return mode === "webcam" || mode === "projector" || mode === "calibrate";
 }
 
 function startCamera() {
-  // camera only works on localhost/https, so use live server not file://
+  if (capture) return; // already going
+  // camera only works on localhost/https, so use live server or github pages
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    cameraStatus = "camera blocked: open via Live Server (http://127.0.0.1), not file://";
+    cameraStatus = "camera blocked, open it through Live Server or GitHub Pages";
     return;
   }
   if (typeof ml5 === "undefined") {
-    cameraStatus = "ml5 didn't load: check your internet connection";
+    cameraStatus = "hand tracking didn't load, check the internet connection";
     return;
   }
 
@@ -56,29 +61,16 @@ function startCamera() {
   );
   capture.size(640, 480);
   capture.hide();
-  capture.elt.addEventListener("loadeddata", () => {
-    cameraStatus = "camera on, loading hand model…";
-  });
 
   handPose = ml5.handPose({ maxHands: MAX_HANDS, modelType: "lite", flipped: true }, () => {
-    cameraStatus = "hand model starting…";
     handPose.detectStart(capture, onHands);
   });
 }
-
-let handsFresh = false;
-let trackerUpdates = 0;
-let trackerFps = 0;
-setInterval(() => {
-  trackerFps = trackerUpdates;
-  trackerUpdates = 0;
-}, 1000);
 
 function onHands(hands) {
   cameraStatus = "tracking";
   trackedHands = hands || [];
   handsFresh = true;
-  trackerUpdates++;
 }
 
 function videoW() {
@@ -100,9 +92,8 @@ function draw() {
   everyone = [...visitors, ...agents];
   updateSound();
 
-  if (devMode) {
-    for (const agent of agents) agent.update(); // crowd keeps going in the background
-    drawDevView();
+  if (mode === "calibrate") {
+    drawCalibrateView();
     return;
   }
 
@@ -218,12 +209,10 @@ class Agent {
 }
 
 function drawNearMisses() {
-  const people = everyone;
-
-  for (let i = 0; i < people.length; i++) {
-    for (let j = i + 1; j < people.length; j++) {
-      const a = people[i];
-      const b = people[j];
+  for (let i = 0; i < everyone.length; i++) {
+    for (let j = i + 1; j < everyone.length; j++) {
+      const a = everyone[i];
+      const b = everyone[j];
       const distance = p5.Vector.dist(a.position, b.position);
 
       // two visitors get the approach line instead
@@ -244,150 +233,7 @@ function drawNearMisses() {
   }
 }
 
-// dev view (P): camera, hand skeletons, calibration corners, mini floor map
-
-const HAND_BONES = [
-  [0, 1], [1, 2], [2, 3], [3, 4],
-  [0, 5], [5, 6], [6, 7], [7, 8],
-  [5, 9], [9, 10], [10, 11], [11, 12],
-  [9, 13], [13, 14], [14, 15], [15, 16],
-  [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
-];
-
-function drawDevView() {
-  background(15);
-  const r = devRect();
-
-  if (capture && capture.elt.readyState >= 2) {
-    tint(255, 190);
-    image(capture, r.x, r.y, r.w, r.h);
-    noTint();
-  } else {
-    fill(120);
-    noStroke();
-    textAlign(CENTER, CENTER);
-    textSize(16);
-    text("no camera image yet: " + cameraStatus, width / 2, height / 2);
-  }
-
-  for (const hand of trackedHands) {
-    if (!hand.keypoints) continue;
-    const pts = hand.keypoints.map((k) =>
-      createVector(r.x + (k.x / videoW()) * r.w, r.y + (k.y / videoH()) * r.h)
-    );
-    stroke(255, 180);
-    strokeWeight(2);
-    for (const [a, b] of HAND_BONES) {
-      if (pts[a] && pts[b]) line(pts[a].x, pts[a].y, pts[b].x, pts[b].y);
-    }
-    noStroke();
-    fill(255);
-    for (const p of pts) ellipse(p.x, p.y, 6);
-  }
-
-  // ring each fingertip in its dot's colour
-  noFill();
-  strokeWeight(3);
-  for (const v of visitors) {
-    if (!v.rawTip) continue;
-    stroke(v.colour);
-    ellipse(r.x + v.rawTip.x * r.w, r.y + v.rawTip.y * r.h, 34);
-  }
-
-  drawFloorMap();
-
-  const lines = [
-    "DEV VIEW  (P to go back)",
-    "camera: " + cameraStatus,
-    "hands: " + trackedHands.length + "    visitors: " + visitors.length +
-      "    tracker: " + trackerFps + "/s   draw: " + round(frameRate()) + "/s",
-    "strongest connection: " + nf(max([0, ...[...connections.values()].map((c) => c.strength)]), 1, 2),
-    "sound: " + (soundOn ? "on" : "off") + " (S)    mouse visitor: " + (mouseEnabled ? "on" : "off") + " (M)",
-    "crowd: " + crowdMode(),
-    "notes: " + (visitors.filter((v) => v.voice).map((v) => v.voice.label).join(", ") || "-"),
-    "",
-    "Calibrate: drag the 4 yellow corners onto the",
-    "corners of the projection as the camera sees it.",
-    "R resets. Saved automatically.",
-  ];
-  noStroke();
-  fill(0, 170);
-  rect(12, 12, 520, 22 + lines.length * 18, 4);
-  fill(255);
-  textFont("monospace");
-  textSize(13);
-  textAlign(LEFT, TOP);
-  lines.forEach((l, i) => text(l, 22, 22 + i * 18));
-
-  drawCalibration(); // last so nothing covers the corners
-}
-
-// mini map of where the dots actually land, handy for checking calibration
-function drawFloorMap() {
-  const w = 220;
-  const h = (w * height) / width;
-  const x0 = width - w - 16;
-  const y0 = height - h - 16;
-  noStroke();
-  fill(246, 244, 240);
-  rect(x0, y0, w, h);
-  for (const v of visitors) {
-    fill(red(v.colour), green(v.colour), blue(v.colour), 255 * v.presence);
-    ellipse(x0 + (v.position.x / width) * w, y0 + (v.position.y / height) * h, 10);
-  }
-  fill(60);
-  textSize(11);
-  textAlign(LEFT, BOTTOM);
-  text("floor", x0 + 6, y0 + h - 4);
-}
-
-// keys go on the window so they work whatever's focused
-window.addEventListener(
-  "keydown",
-  (e) => {
-    if (e.repeat) return;
-    const k = e.key.toLowerCase();
-    if (k === "p") toggleDevMode();
-    else if (k === "s") toggleSound();
-    else if (k === "m") mouseEnabled = !mouseEnabled;
-    else if (k === "k") keysEnabled = false;
-    else if (k === "r" && devMode) resetCalibration();
-    else if (e.key.startsWith("Arrow")) keysEnabled = true;
-  },
-  true
-);
-
-function toggleDevMode() {
-  devMode = !devMode;
-}
-
-function keyPressed() {
-  return false; // stops arrows scrolling the page
-}
-
-function mousePressed() {
-  if (devMode) calibrationMousePressed();
-  else agents.push(new Agent(mouseX, mouseY));
-}
-
-function mouseDragged() {
-  if (devMode) calibrationMouseDragged();
-}
-
-function mouseReleased() {
-  if (devMode) calibrationMouseReleased();
-}
-
 function windowResized() {
   resizeCanvas(windowWidth, windowHeight);
   setScale();
-}
-
-// text for the little status thing top right
-function statusLine() {
-  if (cameraStatus !== "tracking") return cameraStatus + "   ·   P dev view";
-  return (
-    "visitors: " + visitors.length +
-    "   ·   P dev view   ·   S sound " + (soundOn ? "on" : "off")
-  );
 }

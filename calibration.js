@@ -1,6 +1,7 @@
-// lines up what the camera sees with where the projection lands.
-// drag 4 corners in dev view, it works out a homography (same maths as
-// corner pinning in projection mapping software). saves in the browser
+// projector calibration. lines up what the camera sees with where the
+// projection lands: drag 4 corners, it works out a homography (same maths as
+// corner pinning in projection mapping software). saves in the browser.
+// only used in projector mode, webcam mode just uses the camera as is
 
 const CORNER_LABELS = ["1 top-left", "2 top-right", "3 bottom-right", "4 bottom-left"];
 const DEFAULT_CORNERS = [[0, 0], [1, 0], [1, 1], [0, 1]];
@@ -9,10 +10,18 @@ let calibCorners = DEFAULT_CORNERS.map((c) => [...c]);
 let calibH = null;
 let draggingCorner = -1;
 
-// camera image is inset in dev view so you can grab the corners
-function devRect() {
+// camera image is inset on the calibration screen so you can grab the corners
+function camRect() {
   const m = 60;
   return { x: m, y: m, w: width - 2 * m, h: height - 2 * m };
+}
+
+function hasCalibration() {
+  try {
+    return localStorage.getItem("floorCalibration") !== null;
+  } catch (e) {
+    return false;
+  }
 }
 
 function loadCalibration() {
@@ -22,7 +31,7 @@ function loadCalibration() {
   } catch (e) {
     // nothing saved, just use defaults
   }
-  rebuildCalibration();
+  calibH = computeHomography(calibCorners, DEFAULT_CORNERS);
 }
 
 function saveCalibration() {
@@ -35,17 +44,13 @@ function saveCalibration() {
 
 function resetCalibration() {
   calibCorners = DEFAULT_CORNERS.map((c) => [...c]);
-  rebuildCalibration();
-  saveCalibration();
-}
-
-function rebuildCalibration() {
   calibH = computeHomography(calibCorners, DEFAULT_CORNERS);
 }
 
 // camera point (0-1) to canvas pixels
 function cameraToFloor(nx, ny) {
-  if (!calibH) return createVector(nx * width, ny * height);
+  const calibrated = mode === "projector" || mode === "calibrate";
+  if (!calibrated || !calibH) return createVector(nx * width, ny * height);
   const h = calibH;
   const w = h[6] * nx + h[7] * ny + 1;
   const u = (h[0] * nx + h[1] * ny + h[2]) / w;
@@ -88,8 +93,9 @@ function solveLinear(A, b) {
   return M.map((row, i) => row[n] / row[i]);
 }
 
-function calibrationMousePressed() {
-  const r = devRect();
+function mousePressed() {
+  if (mode !== "calibrate") return;
+  const r = camRect();
   draggingCorner = -1;
   let best = 30;
   calibCorners.forEach(([cx, cy], i) => {
@@ -101,23 +107,48 @@ function calibrationMousePressed() {
   });
 }
 
-function calibrationMouseDragged() {
-  if (draggingCorner < 0) return;
-  const r = devRect();
+function mouseDragged() {
+  if (mode !== "calibrate" || draggingCorner < 0) return;
+  const r = camRect();
   calibCorners[draggingCorner] = [
     constrain((mouseX - r.x) / r.w, 0, 1),
     constrain((mouseY - r.y) / r.h, 0, 1),
   ];
-  rebuildCalibration();
+  calibH = computeHomography(calibCorners, DEFAULT_CORNERS);
 }
 
-function calibrationMouseReleased() {
-  if (draggingCorner >= 0) saveCalibration();
+function mouseReleased() {
   draggingCorner = -1;
 }
 
-function drawCalibration() {
-  const r = devRect();
+// what the projector shows while calibrating: the camera feed with the corners
+// on top, plus a white border so the edges of the projection show up on camera
+function drawCalibrateView() {
+  background(15);
+  const r = camRect();
+
+  if (capture && capture.elt.readyState >= 2) {
+    tint(255, 190);
+    image(capture, r.x, r.y, r.w, r.h);
+    noTint();
+  }
+
+  noFill();
+  stroke(255);
+  strokeWeight(8);
+  rect(4, 4, width - 8, height - 8);
+
+  // fingertips, so you can check tracking
+  strokeWeight(3);
+  for (const v of visitors) {
+    if (!v.rawTip) continue;
+    stroke(v.colour);
+    ellipse(r.x + v.rawTip.x * r.w, r.y + v.rawTip.y * r.h, 34);
+  }
+
+  drawFloorMap();
+
+  // the corners themselves
   stroke(255, 220, 120);
   strokeWeight(2);
   noFill();
@@ -125,6 +156,7 @@ function drawCalibration() {
   for (const [cx, cy] of calibCorners) vertex(r.x + cx * r.w, r.y + cy * r.h);
   endShape(CLOSE);
 
+  textFont("monospace");
   calibCorners.forEach(([cx, cy], i) => {
     const x = r.x + cx * r.w;
     const y = r.y + cy * r.h;
@@ -137,4 +169,19 @@ function drawCalibration() {
     textAlign(cx < 0.5 ? LEFT : RIGHT, cy < 0.5 ? TOP : BOTTOM);
     text(CORNER_LABELS[i], x + (cx < 0.5 ? 16 : -16), y + (cy < 0.5 ? 14 : -14));
   });
+}
+
+// mini map of where the dots land on the floor, to check the corners are right
+function drawFloorMap() {
+  const w = 220;
+  const h = (w * height) / width;
+  const x0 = width - w - 76;
+  const y0 = height - h - 76;
+  noStroke();
+  fill(246, 244, 240);
+  rect(x0, y0, w, h);
+  for (const v of visitors) {
+    fill(red(v.colour), green(v.colour), blue(v.colour), 255 * v.presence);
+    ellipse(x0 + (v.position.x / width) * w, y0 + (v.position.y / height) * h, 10);
+  }
 }
