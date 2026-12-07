@@ -16,7 +16,7 @@ const DETUNE = 0.035; // how out of tune you are alone
 
 // background crowd: a real field recording, see the README for the credit
 const CROWD_FILE = "sounds/crowd.mp3";
-const CROWD_LEVEL = 0.35;
+const CROWD_LEVEL = 0.45;
 
 let audioCtx = null;
 let masterGain = null;

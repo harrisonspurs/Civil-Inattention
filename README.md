@@ -30,6 +30,10 @@ The camera needs the page to be opened over https or localhost, so use the live 
 - **Calibration** maps the camera image onto the floor with a homography worked out from the four corners.
 - **Sound** is made with the Web Audio API. Each visitor gets a note from the chords of A major, three people per chord, so every meeting sounds different. Alone, a note sits slightly out of tune; connected, both notes slide into tune. Underneath is a real crowd recording that gets quieter and muffled when people connect.
 
+## Credits
+
+Crowd recording: "Busy Town Square" by freesound_community, via Pixabay (Pixabay Content License). A 3-minute section is used, levelled and looped.
+
 ## Files
 
 - `index.html`: the page and start screen
@@ -37,6 +41,7 @@ The camera needs the page to be opened over https or localhost, so use the live 
 - `visitors.js`: visitors, connections and traces
 - `sound.js`: notes and the crowd recording
 - `calibration.js`: projector calibration
+- `sounds/crowd.mp3`: the crowd recording
 - `menu.js`: the start screen and switching between modes
 - `mockup.html`: a mockup of the installation set up in a room
 
