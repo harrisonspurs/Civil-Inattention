@@ -22,7 +22,7 @@ function setMode(m) {
 
 function enter(m) {
   startSound(); // the click counts as the "user gesture" browsers want
-  if (m !== "mouse") startCamera();
+  if (m !== "mouse") startCamera(m === "webcam" ? 2 : MAX_HANDS);
   if (m === "projector" || m === "calibrate") {
     if (m === "projector" && !hasCalibration()) m = "calibrate"; // first time, line it up
     if (document.documentElement.requestFullscreen) {

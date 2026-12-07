@@ -11,7 +11,7 @@ const VISITOR_SPACE = 1.6; // real people get a bit more room
 const NEAR_MISS_M = 0.85;
 const APPROACH_M = 3.5; // social distance (Hall)
 const CONNECT_M = 1.2;
-const MAX_HANDS = 4;
+const MAX_HANDS = 4; // projector mode, up to 4 people
 
 let mode = "menu";
 
@@ -42,8 +42,13 @@ function usesCamera() {
   return mode === "webcam" || mode === "projector" || mode === "calibrate";
 }
 
-function startCamera() {
-  if (capture) return; // already going
+// webcam mode only ever has your 2 hands. tracking fewer hands is a lot faster,
+// because the model stops searching for more once it's found them all
+function startCamera(maxHands = MAX_HANDS) {
+  if (capture) {
+    if (handPose && handLimit !== maxHands) startHandModel(maxHands);
+    return;
+  }
   // camera only works on localhost/https, so use live server or github pages
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
     cameraStatus = "camera blocked, open it through Live Server or GitHub Pages";
@@ -62,7 +67,18 @@ function startCamera() {
   capture.size(640, 480);
   capture.hide();
 
-  handPose = ml5.handPose({ maxHands: MAX_HANDS, modelType: "lite", flipped: true }, () => {
+  startHandModel(maxHands);
+}
+
+let handLimit = 0;
+
+function startHandModel(maxHands) {
+  if (handPose) handPose.detectStop();
+  handLimit = maxHands;
+  cameraStatus = "loading hand tracking…";
+  const model = ml5.handPose({ maxHands, modelType: "lite", flipped: true }, () => {
+    if (handLimit !== maxHands) return; // switched mode while it was loading
+    handPose = model;
     handPose.detectStart(capture, onHands);
   });
 }

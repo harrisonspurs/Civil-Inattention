@@ -52,12 +52,15 @@ class Person {
   update() {
     const before = this.position.copy();
 
-    // small moves (shaky hand) followed slowly, big moves quickly.
-    // basically a mini 1€ filter. mouse/keys aren't shaky so just follow
-    const gap = p5.Vector.dist(this.position, this.target);
-    const follow = this.source === "hand" ? map(gap, 0.03 * metre, 0.8 * metre, 0.08, 0.45, true) : 0.5;
+    // hands: aim a little ahead between tracker updates so the dot keeps up
+    let aim = this.target;
+    if (this.source === "hand" && this.vel) {
+      const ahead = min((millis() - this.lastFix) / 1000, 0.12);
+      aim = p5.Vector.add(this.target, p5.Vector.mult(this.vel, ahead));
+    }
+    const follow = this.source === "hand" ? 0.75 : 0.5;
     const f = 1 - pow(1 - follow, min(deltaTime, 100) / 16.67); // same feel even if fps drops
-    this.position.lerp(this.target, f);
+    this.position.lerp(aim, f);
 
     this.presence += this.isHere() ? 0.02 : -0.015;
     this.presence = constrain(this.presence, 0, 1);
@@ -77,6 +80,34 @@ class Person {
     fill(red(this.colour), green(this.colour), blue(this.colour), 255 * this.presence);
     ellipse(this.position.x, this.position.y, (0.35 + 0.15 * this.presence) * metre);
   }
+}
+
+// 1€ filter (Casiez et al., 2012): smooths hard when you're nearly still,
+// barely at all when you move, so dots are steady but don't lag
+function smoothTo(v, pos) {
+  const now = millis() / 1000;
+  const x = pos.x / metre;
+  const y = pos.y / metre;
+  const f = v.filter;
+  if (!f) {
+    v.filter = { x, y, dx: 0, dy: 0, t: now };
+    v.target = pos.copy();
+    v.vel = createVector(0, 0);
+    v.lastFix = millis();
+    return;
+  }
+  const dt = max(now - f.t, 1 / 120);
+  const alpha = (cutoff) => 1 / (1 + 1 / (TWO_PI * cutoff * dt));
+  const ad = alpha(1.0);
+  f.dx += ((x - f.x) / dt - f.dx) * ad;
+  f.dy += ((y - f.y) / dt - f.dy) * ad;
+  const a = alpha(1.0 + 4.0 * Math.hypot(f.dx, f.dy)); // faster hand = less smoothing
+  f.x += (x - f.x) * a;
+  f.y += (y - f.y) * a;
+  f.t = now;
+  v.target = createVector(f.x * metre, f.y * metre);
+  v.vel = createVector(f.dx * metre, f.dy * metre);
+  v.lastFix = millis();
 }
 
 // match new hands to existing dots, closest first. leftover hand = new person
@@ -115,8 +146,11 @@ function updateHandVisitors() {
     if (t.used || taken.has(v) || d > limit) continue;
     t.used = true;
     taken.add(v);
-    if (!v.isHere() && d > MATCH_M * metre) v.position = t.pos.copy();
-    v.target = t.pos;
+    if (!v.isHere() && d > MATCH_M * metre) {
+      v.position = t.pos.copy();
+      v.filter = null; // came back somewhere else, start the filter fresh
+    }
+    smoothTo(v, t.pos);
     v.rawTip = t.raw;
     v.lastSeen = millis();
   }
@@ -124,6 +158,7 @@ function updateHandVisitors() {
   for (const t of tips) {
     if (t.used) continue;
     const v = new Person("hand", t.pos.x, t.pos.y);
+    smoothTo(v, t.pos);
     v.rawTip = t.raw;
     visitors.push(v);
   }
