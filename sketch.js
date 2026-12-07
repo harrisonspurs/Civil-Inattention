@@ -121,11 +121,23 @@ const HAND_BONES = [
 ];
 
 function drawTrackingInset() {
-  if (!usesCamera() || !capture || capture.elt.readyState < 2) return;
   const w = width * 0.26;
   const h = (w * videoH()) / videoW();
   const x = width - w - 20;
   const y = height - h - 20;
+
+  // always show the window so it's obvious D worked, even before the camera's on
+  if (!usesCamera() || !capture || capture.elt.readyState < 2) {
+    noStroke();
+    fill(30);
+    rect(x, y, w, h);
+    fill(220);
+    textFont("monospace");
+    textSize(14);
+    textAlign(CENTER, CENTER);
+    text(usesCamera() ? cameraStatus : "pick Webcam or Projector first", x + w / 2, y + h / 2);
+    return;
+  }
 
   image(capture, x, y, w, h);
   const toInset = (k) => createVector(x + (k.x / videoW()) * w, y + (k.y / videoH()) * h);
