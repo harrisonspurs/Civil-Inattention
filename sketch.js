@@ -29,6 +29,7 @@ let cameraStatus = "starting camera…";
 
 function setup() {
   createCanvas(windowWidth, windowHeight);
+  pixelDensity(1); // hi-res laptop screens would draw 2-4x the pixels for no real gain
   setScale();
   loadCalibration();
 
@@ -72,18 +73,31 @@ function startCamera(maxHands = MAX_HANDS) {
 
 let handLimit = 0;
 
-function startHandModel(maxHands) {
+function startHandModel(maxHands, runtime = "mediapipe") {
   if (handPose) handPose.detectStop();
   handLimit = maxHands;
   cameraStatus = "loading hand tracking…";
-  const model = ml5.handPose({ maxHands, modelType: "lite", flipped: true }, () => {
+  const started = performance.now();
+  // mediapipe runtime is google's own hand tracker, a lot quicker than ml5's default (tfjs)
+  const model = ml5.handPose({ maxHands, modelType: "lite", runtime, flipped: true }, () => {
     if (handLimit !== maxHands) return; // switched mode while it was loading
     handPose = model;
     handPose.detectStart(capture, onHands);
   });
+  // if mediapipe can't load (some networks block it), fall back to the slower one
+  if (runtime === "mediapipe") {
+    setTimeout(() => {
+      const gotResults = trackerTimes.some((t) => t > started);
+      if (!gotResults && handLimit === maxHands) startHandModel(maxHands, "tfjs");
+    }, 15000);
+  }
 }
 
+let trackerTimes = []; // when results came in, to show tracking speed in the D window
+
 function onHands(hands) {
+  trackerTimes.push(performance.now());
+  if (trackerTimes.length > 30) trackerTimes.shift();
   cameraStatus = "tracking";
   trackedHands = hands || [];
   handsFresh = true;
@@ -177,6 +191,18 @@ function drawTrackingInset() {
     stroke(v.colour);
     ellipse(x + v.rawTip.x * w, y + v.rawTip.y * h, 22);
   }
+
+  // how many times a second the tracker is updating
+  const n = trackerTimes.length;
+  const rate = n > 1 ? round(((n - 1) * 1000) / (trackerTimes[n - 1] - trackerTimes[0])) : 0;
+  noStroke();
+  fill(0, 150);
+  rect(x, y, 230, 24);
+  fill(255);
+  textFont("monospace");
+  textSize(13);
+  textAlign(LEFT, CENTER);
+  text("tracking " + rate + "/s   drawing " + round(frameRate()) + "/s", x + 8, y + 12);
 
   noFill();
   stroke(43);
