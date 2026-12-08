@@ -78,6 +78,8 @@ function startHandModel(maxHands, runtime = "mediapipe") {
   handLimit = maxHands;
   cameraStatus = "loading hand tracking…";
   const started = performance.now();
+  // handPose + detectStart setup adapted from the ml5 docs example
+  // https://docs.ml5js.org/#/reference/handpose
   // mediapipe runtime is google's own hand tracker, a lot quicker than ml5's default (tfjs)
   const model = ml5.handPose({ maxHands, modelType: "lite", runtime, flipped: true }, () => {
     if (handLimit !== maxHands) return; // switched mode while it was loading
@@ -144,6 +146,8 @@ function draw() {
 // D shows a little camera window with your hands being tracked (hidden, for demos)
 let showTracking = false;
 
+// joint pairs follow the 21 point mediapipe hand landmark layout
+// https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
 const HAND_BONES = [
   [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8],
   [5, 9], [9, 10], [10, 11], [11, 12], [9, 13], [13, 14], [14, 15], [15, 16],

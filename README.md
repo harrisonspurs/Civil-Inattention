@@ -36,7 +36,7 @@ The camera needs the page to be opened over https or localhost, so use the live 
 
 ## Credits
 
-Crowd recording: "Busy Town Square" by freesound_community, via Pixabay (Pixabay Content License). A 3-minute section is used, levelled and looped.
+Crowd recording: "Busy town square" by CaganCelik, via Pixabay (Pixabay Content License): https://pixabay.com/sound-effects/city-busy-town-square-48608/. A 3-minute section is used, levelled and looped.
 
 ## Files
 
@@ -51,9 +51,16 @@ Crowd recording: "Busy Town Square" by freesound_community, via Pixabay (Pixabay
 
 ## References
 
-- Goffman, E. (1963) *Behavior in Public Places*. New York: Free Press.
-- Hall, E. T. (1966) *The Hidden Dimension*. New York: Doubleday.
-- Reynolds, C. W. (1987) 'Flocks, herds and schools: a distributed behavioral model', *Computer Graphics*, 21(4), pp. 25–34.
-- Shiffman, D. (2012) *The Nature of Code*. Available at: https://natureofcode.com
-- Simmel, G. (1903) 'The Metropolis and Mental Life'.
-- p5.js (https://p5js.org) and ml5.js HandPose (https://ml5js.org)
+Full references are in the project specification (APA 7). The main ones:
+
+- CaganCelik. (2022). *Busy town square* [Sound effect]. Pixabay. https://pixabay.com/sound-effects/city-busy-town-square-48608/
+- Casiez, G., Roussel, N., & Vogel, D. (2012). 1€ filter: A simple speed-based low-pass filter for noisy input in interactive systems. In *Proceedings of the SIGCHI Conference on Human Factors in Computing Systems* (pp. 2527–2530). ACM. https://doi.org/10.1145/2207676.2208639
+- Goffman, E. (1963). *Behavior in public places: Notes on the social organization of gatherings*. Free Press.
+- Hall, E. T. (1966). *The hidden dimension*. Doubleday.
+- Hartley, R., & Zisserman, A. (2004). *Multiple view geometry in computer vision* (2nd ed.). Cambridge University Press.
+- ml5.js. (n.d.). *handPose*. https://docs.ml5js.org/#/reference/handpose
+- Mozilla. (n.d.). *Web Audio API*. MDN Web Docs. https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API
+- p5.js. (n.d.). *Reference*. https://p5js.org/reference/
+- Reynolds, C. W. (1987). Flocks, herds and schools: A distributed behavioral model. *Computer Graphics, 21*(4), 25–34. https://doi.org/10.1145/37402.37406
+- Shiffman, D. (2024). *The nature of code: Simulating natural systems with JavaScript*. No Starch Press.
+- Simmel, G. (2002). The metropolis and mental life. In G. Bridge & S. Watson (Eds.), *The Blackwell city reader* (pp. 11–19). Blackwell. (Original work published 1903)

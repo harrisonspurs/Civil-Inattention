@@ -58,7 +58,8 @@ function cameraToFloor(nx, ny) {
   return createVector(u * width, v * height);
 }
 
-// 4 point pairs = 8 equations = 8 unknowns, then just solve it
+// 4 point pairs = 8 equations = 8 unknowns, then just solve it.
+// standard homography method (Hartley & Zisserman, 2004, Multiple View Geometry)
 function computeHomography(src, dst) {
   const A = [];
   const b = [];
@@ -73,7 +74,7 @@ function computeHomography(src, dst) {
   return solveLinear(A, b);
 }
 
-// gaussian elimination
+// gaussian elimination with partial pivoting, textbook method
 function solveLinear(A, b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
